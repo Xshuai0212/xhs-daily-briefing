@@ -35,8 +35,14 @@ jobs:
 
       - name: 运行简报脚本
         env:
+          # 推送方式：telegram, wechat, both
+          NOTIFY_METHOD: wechat
+          # Telegram配置（可选）
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # PushPlus配置（微信推送）
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          # 抓取配置
           XHS_API_KEY: ${{ secrets.XHS_API_KEY }}
           SCRAPER_METHOD: web
         run: python xhs_scraper.py
@@ -44,9 +50,8 @@ jobs:
       - name: 发送失败通知
         if: failure()
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
         run: |
-          curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-            -d "chat_id=${TELEGRAM_CHAT_ID}" \
-            -d "text=❌ 小红书简报抓取失败，请检查日志"
+          curl -X POST "http://www.pushplus.plus/send" \
+            -H "Content-Type: application/json" \
+            -d "{\"token\":\"${PUSHPLUS_TOKEN}\",\"title\":\"小红书简报失败\",\"content\":\"简报抓取失败，请检查GitHub Actions日志\"}"

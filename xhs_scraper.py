@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
 小红书热门商业资讯每日简报 - 抓取并推送脚本
+支持 Telegram 和 微信(PushPlus) 推送
 """
 import os
 import json
@@ -14,11 +15,17 @@ from bs4 import BeautifulSoup
 TELEGRAM_BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
 TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID')
 
+# PushPlus配置（微信推送）
+PUSHPLUS_TOKEN = os.getenv('PUSHPLUS_TOKEN')
+
+# 推送方式：telegram, wechat, both
+NOTIFY_METHOD = os.getenv('NOTIFY_METHOD', 'wechat')
+
 # 商业相关关键词
 BUSINESS_KEYWORDS = [
-    '商业', '融资', '投资', '创业', '上市', '财报', '财报', '营收', '利润',
-    '并购', '估值', '风投', 'VC', 'PE', 'IPO', 'IPO上市', '独角兽',
-    'IPO', '市值', '股价', '业绩', '增长', '行业', '市场', '趋势',
+    '商业', '融资', '投资', '创业', '上市', '财报', '营收', '利润',
+    '并购', '估值', '风投', 'VC', 'PE', 'IPO', '独角兽',
+    '市值', '股价', '业绩', '增长', '行业', '市场', '趋势',
     '科技', 'AI', '人工智能', '新能源', '芯片', '半导体', '消费', '零售',
     '电商', '跨境', '出海', '营销', '品牌', '广告', '直播', '流量',
     '数字化', '转型', '创新', '战略', '管理', '人力', '组织', '效率'
@@ -44,13 +51,12 @@ class XHSScraper:
         """
         notes = []
         try:
-            # 使用小红书搜索API（需要Cookie）
             search_url = "https://edith.xiaohongshu.com/api/sns/web/v1/search/notes"
             params = {
                 'keyword': '商业',
                 'page': 1,
                 'page_size': 20,
-                'sort': 'general'  # 综合/最热
+                'sort': 'general'
             }
             response = self.session.get(search_url, params=params, timeout=10)
             if response.status_code == 200:
@@ -186,7 +192,7 @@ class BriefingGenerator:
             title = note.get('title', '无标题')
             author = note.get('author', '未知')
             likes = note.get('likes', 0)
-            desc = note.get('desc', '')[:100]  # 取前100字
+            desc = note.get('desc', '')[:100]
             url = note.get('url', '')
 
             md += f"""
@@ -198,6 +204,37 @@ class BriefingGenerator:
 
         md += f"\n---\n📊 共收录 {len(business_notes)} 条商业资讯"
         return md
+
+    def generate_plain_text(self) -> str:
+        """生成纯文本格式简报（适合微信推送）"""
+        today = datetime.now().strftime('%Y年%m月%d日')
+        business_notes = self.filter_business_content()
+
+        text = f"""📱 小红书商业资讯简报
+🗓️ {today}
+
+"""
+
+        if not business_notes:
+            text += "今日暂无热门商业资讯，稍后再来看看吧！"
+            return text
+
+        for i, note in enumerate(business_notes, 1):
+            title = note.get('title', '无标题')
+            author = note.get('author', '未知')
+            likes = note.get('likes', 0)
+            desc = note.get('desc', '')[:100]
+            url = note.get('url', '')
+
+            text += f"""
+{i}. {title}
+   👤 {author}  ❤️ {likes:,}
+   {desc}...
+   链接: {url}
+"""
+
+        text += f"\n---\n📊 共收录 {len(business_notes)} 条商业资讯"
+        return text
 
 
 class TelegramNotifier:
@@ -223,23 +260,57 @@ class TelegramNotifier:
             }
             response = requests.post(url, json=data, timeout=10)
             if response.status_code == 200:
-                print("Telegram消息发送成功")
+                print("✅ Telegram消息发送成功")
                 return True
             else:
-                print(f"Telegram发送失败: {response.text}")
+                print(f"❌ Telegram发送失败: {response.text}")
                 return False
         except Exception as e:
-            print(f"Telegram发送错误: {e}")
+            print(f"❌ Telegram发送错误: {e}")
+            return False
+
+
+class PushPlusNotifier:
+    """PushPlus微信推送器"""
+
+    def __init__(self, token: str = None):
+        self.token = token or PUSHPLUS_TOKEN
+        self.base_url = "http://www.pushplus.plus/send"
+
+    def send_message(self, message: str, title: str = "小红书商业资讯简报") -> bool:
+        """发送消息到微信"""
+        if not self.token:
+            print("错误: PushPlus Token 未配置")
+            return False
+
+        try:
+            data = {
+                'token': self.token,
+                'title': title,
+                'content': message,
+                'template': 'html'  # 支持html格式
+            }
+            response = requests.post(self.base_url, json=data, timeout=10)
+            result = response.json()
+            if result.get('code') == 200:
+                print(f"✅ 微信消息发送成功")
+                return True
+            else:
+                print(f"❌ 微信发送失败: {result}")
+                return False
+        except Exception as e:
+            print(f"❌ 微信发送错误: {e}")
             return False
 
 
 def main():
     """主函数"""
     print(f"开始执行小红书商业资讯简报生成 - {datetime.now()}")
+    print(f"推送方式: {NOTIFY_METHOD}")
 
     # 1. 抓取内容
     scraper = XHSScraper()
-    method = os.getenv('SCRAPER_METHOD', 'web')  # web, api, rss
+    method = os.getenv('SCRAPER_METHOD', 'web')
     notes = scraper.scrape(method=method)
     print(f"抓取到 {len(notes)} 条笔记")
 
@@ -272,15 +343,28 @@ def main():
 
     # 3. 生成简报
     generator = BriefingGenerator(notes)
-    briefing = generator.generate_markdown()
+    briefing_markdown = generator.generate_markdown()
+    briefing_text = generator.generate_plain_text()
     print("\n生成的简报:")
-    print(briefing)
+    print(briefing_text)
 
-    # 4. 推送到Telegram
-    notifier = TelegramNotifier()
-    notifier.send_message(briefing)
+    # 4. 推送消息
+    success = False
 
-    print(f"执行完成 - {datetime.now()}")
+    if NOTIFY_METHOD in ['telegram', 'both']:
+        notifier = TelegramNotifier()
+        if notifier.send_message(briefing_markdown):
+            success = True
+
+    if NOTIFY_METHOD in ['wechat', 'both']:
+        notifier = PushPlusNotifier()
+        if notifier.send_message(briefing_text):
+            success = True
+
+    if success:
+        print(f"\n✅ 推送成功 - {datetime.now()}")
+    else:
+        print(f"\n❌ 推送失败 - {datetime.now()}")
 
 
 if __name__ == '__main__':
