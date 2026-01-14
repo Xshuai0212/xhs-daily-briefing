@@ -36,7 +36,7 @@ jobs:
       - name: 运行简报脚本
         env:
           # 推送方式：telegram, wechat, both
-          NOTIFY_METHOD: wechat
+          NOTIFY_METHOD: both
           # Telegram配置（可选）
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
