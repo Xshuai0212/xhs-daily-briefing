@@ -1,0 +1,52 @@
+name: 小红书每日商业简报
+
+on:
+  # 每天早上8点运行（北京时间）
+  schedule:
+    - cron: '0 0 * * *'  # UTC 0:00 = 北京时间 8:00
+    - cron: '0 1 * * *'  # UTC 1:00 = 北京时间 9:00（补充推送）
+
+  # 支持手动触发
+  workflow_dispatch:
+    inputs:
+      test_mode:
+        description: '测试模式（不实际推送）'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  daily-briefing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置Python环境
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 运行简报脚本
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          XHS_API_KEY: ${{ secrets.XHS_API_KEY }}
+          SCRAPER_METHOD: web
+        run: python xhs_scraper.py
+
+      - name: 发送失败通知
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "text=❌ 小红书简报抓取失败，请检查日志"
