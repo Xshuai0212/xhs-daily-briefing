@@ -192,14 +192,12 @@ class BriefingGenerator:
             title = note.get('title', '无标题')
             author = note.get('author', '未知')
             likes = note.get('likes', 0)
-            desc = note.get('desc', '')[:100]
-            url = note.get('url', '')
+            desc = note.get('desc', '')
 
             md += f"""
 {i}. {title}
    👤 {author}  ❤️ {likes:,}
-   {desc}...
-   🔗 [查看原文]({url})
+   {desc}
 """
 
         md += f"\n---\n📊 共收录 {len(business_notes)} 条商业资讯"
@@ -223,14 +221,12 @@ class BriefingGenerator:
             title = note.get('title', '无标题')
             author = note.get('author', '未知')
             likes = note.get('likes', 0)
-            desc = note.get('desc', '')[:100]
-            url = note.get('url', '')
+            desc = note.get('desc', '')
 
             text += f"""
 {i}. {title}
    👤 {author}  ❤️ {likes:,}
-   {desc}...
-   链接: {url}
+   {desc}
 """
 
         text += f"\n---\n📊 共收录 {len(business_notes)} 条商业资讯"
