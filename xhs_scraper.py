@@ -45,10 +45,7 @@ class XHSScraper:
         self.session.headers.update(self.headers)
 
     def fetch_hot_notes_via_rss(self) -> List[Dict]:
-        """
-        方法1: 通过第三方RSS服务获取热门内容
-        使用 xhsapi.com 或类似第三方API
-        """
+        """通过第三方RSS服务获取热门内容"""
         notes = []
         try:
             search_url = "https://edith.xiaohongshu.com/api/sns/web/v1/search/notes"
@@ -64,10 +61,13 @@ class XHSScraper:
                 for item in data.get('data', {}).get('items', []):
                     note = item.get('model_type') == 'note' and item.get('note_card')
                     if note:
+                        interact = note.get('interact_info', {})
                         notes.append({
                             'title': note.get('display_title', ''),
                             'author': note.get('user', {}).get('nickname', ''),
-                            'likes': note.get('interact_info', {}).get('liked_count', 0),
+                            'likes': interact.get('liked_count', 0),
+                            'comments': interact.get('comment_count', 0),
+                            'collects': interact.get('collect_count', 0),
                             'url': f"https://www.xiaohongshu.com/explore/{note.get('id', '')}",
                             'desc': note.get('display_desc', '')
                         })
@@ -77,9 +77,7 @@ class XHSScraper:
         return notes
 
     def fetch_via_web_search(self) -> List[Dict]:
-        """
-        方法2: 通过网页搜索获取内容
-        """
+        """通过网页搜索获取内容"""
         notes = []
         try:
             url = "https://www.xiaohongshu.com/web_api/sns/v1/search/notes"
@@ -97,10 +95,13 @@ class XHSScraper:
                 for item in items:
                     if item.get('model_type') == 'note':
                         note_card = item.get('note_card', {})
+                        interact = note_card.get('interact_info', {})
                         notes.append({
                             'title': note_card.get('display_title', ''),
                             'author': note_card.get('user', {}).get('nickname', ''),
-                            'likes': note_card.get('interact_info', {}).get('liked_count', 0),
+                            'likes': interact.get('liked_count', 0),
+                            'comments': interact.get('comment_count', 0),
+                            'collects': interact.get('collect_count', 0),
                             'url': f"https://www.xiaohongshu.com/explore/{note_card.get('id', '')}",
                             'desc': note_card.get('display_desc', '')
                         })
@@ -110,10 +111,7 @@ class XHSScraper:
         return notes
 
     def fetch_from_third_party_api(self, api_key: str = None) -> List[Dict]:
-        """
-        方法3: 使用第三方API（如 xhsapi.com）
-        需要注册获取API Key
-        """
+        """使用第三方API（如 xhsapi.com）"""
         notes = []
         if not api_key:
             return notes
@@ -132,6 +130,8 @@ class XHSScraper:
                         'title': item.get('title', ''),
                         'author': item.get('author', ''),
                         'likes': item.get('likes', 0),
+                        'comments': item.get('comments', 0),
+                        'collects': item.get('collects', 0),
                         'url': item.get('url', ''),
                         'desc': item.get('desc', '')
                     })
@@ -174,33 +174,55 @@ class BriefingGenerator:
         # 按点赞数排序，取前10条
         return sorted(filtered, key=lambda x: x.get('likes', 0), reverse=True)[:10]
 
+    def _format_content(self, note: Dict) -> str:
+        """格式化单条内容"""
+        title = note.get('title', '无标题')
+        author = note.get('author', '未知')
+        likes = note.get('likes', 0)
+        comments = note.get('comments', 0)
+        collects = note.get('collects', 0)
+        desc = note.get('desc', '')
+        url = note.get('url', '')
+
+        # 互动数据
+        if likes > 0 or comments > 0 or collects > 0:
+            stats = []
+            if likes > 0:
+                stats.append(f"❤️{likes}")
+            if collects > 0:
+                stats.append(f"⭐{collects}")
+            if comments > 0:
+                stats.append(f"💬{comments}")
+            stats_str = ' | '.join(stats)
+        else:
+            stats_str = ''
+
+        content = f"━━━━━━━━━━━━━━\n\n"
+        content += f"📌 {title}\n\n"
+        content += f"👤 作者: {author}\n"
+        if stats_str:
+            content += f"📊 {stats_str}\n"
+        content += f"\n{desc}\n"
+
+        return content
+
     def generate_markdown(self) -> str:
         """生成Markdown格式简报"""
         today = datetime.now().strftime('%Y年%m月%d日')
         business_notes = self.filter_business_content()
 
-        md = f"""📱 小红书商业资讯简报
-🗓️ {today}
-
-"""
+        md = f"📱 小红书商业资讯简报\n"
+        md += f"🗓️ {today}\n\n"
 
         if not business_notes:
             md += "今日暂无热门商业资讯，稍后再来看看吧！"
             return md
 
-        for i, note in enumerate(business_notes, 1):
-            title = note.get('title', '无标题')
-            author = note.get('author', '未知')
-            likes = note.get('likes', 0)
-            desc = note.get('desc', '')
+        for note in business_notes:
+            md += self._format_content(note) + "\n"
 
-            md += f"""
-{i}. {title}
-   👤 {author}  ❤️ {likes:,}
-   {desc}
-"""
-
-        md += f"\n---\n📊 共收录 {len(business_notes)} 条商业资讯"
+        md += f"\n━━━━━━━━━━━━━━\n"
+        md += f"📊 共收录 {len(business_notes)} 条商业资讯\n"
         return md
 
     def generate_plain_text(self) -> str:
@@ -208,28 +230,18 @@ class BriefingGenerator:
         today = datetime.now().strftime('%Y年%m月%d日')
         business_notes = self.filter_business_content()
 
-        text = f"""📱 小红书商业资讯简报
-🗓️ {today}
-
-"""
+        text = f"📱 小红书商业资讯简报\n"
+        text += f"🗓️ {today}\n\n"
 
         if not business_notes:
             text += "今日暂无热门商业资讯，稍后再来看看吧！"
             return text
 
-        for i, note in enumerate(business_notes, 1):
-            title = note.get('title', '无标题')
-            author = note.get('author', '未知')
-            likes = note.get('likes', 0)
-            desc = note.get('desc', '')
+        for note in business_notes:
+            text += self._format_content(note) + "\n"
 
-            text += f"""
-{i}. {title}
-   👤 {author}  ❤️ {likes:,}
-   {desc}
-"""
-
-        text += f"\n---\n📊 共收录 {len(business_notes)} 条商业资讯"
+        text += f"\n━━━━━━━━━━━━━━\n"
+        text += f"📊 共收录 {len(business_notes)} 条商业资讯\n"
         return text
 
 
@@ -252,7 +264,6 @@ class TelegramNotifier:
             data = {
                 'chat_id': self.chat_id,
                 'text': message,
-                'parse_mode': 'Markdown'
             }
             response = requests.post(url, json=data, timeout=10)
             if response.status_code == 200:
@@ -284,7 +295,7 @@ class PushPlusNotifier:
                 'token': self.token,
                 'title': title,
                 'content': message,
-                'template': 'html'  # 支持html格式
+                'template': 'html'
             }
             response = requests.post(self.base_url, json=data, timeout=10)
             result = response.json()
@@ -315,25 +326,31 @@ def main():
         print("未抓取到数据，使用示例数据...")
         notes = [
             {
-                'title': '2025年AI商业化落地趋势分析',
+                'title': '2025年AI商业化落地趋势分析：从实验室到市场的跨越',
                 'author': '科技观察',
                 'likes': 15234,
+                'comments': 456,
+                'collects': 890,
                 'url': 'https://www.xiaohongshu.com/explore/sample1',
-                'desc': 'AI从实验室走向商业应用的最新进展，包括企业级AI解决方案、行业落地案例...'
+                'desc': 'AI技术正从实验室快速走向商业化应用。本文分析了2025年人工智能在各行业的落地趋势，包括企业级AI解决方案的实际部署情况、传统行业数字化转型案例、以及AI生成内容工具在企业中的使用普及率。特别关注了医疗、金融、制造业等领域的AI应用突破，以及数据安全和伦理问题在商业化过程中的挑战。'
             },
             {
-                'title': '新能源汽车市场2025年第一季度财报汇总',
+                'title': '新能源汽车市场Q1财报深度解读：比亚迪领跑，理想追赶',
                 'author': '汽车商业',
                 'likes': 8932,
+                'comments': 234,
+                'collects': 567,
                 'url': 'https://www.xiaohongshu.com/explore/sample2',
-                'desc': '主要新能源车企Q1财报解读，比亚迪、特斯拉、理想等品牌表现分析...'
+                'desc': '2025年第一季度主要新能源车企财报悉数公布。比亚迪凭借供应链优势继续领跑市场，理想汽车在新车型推动下销量稳步增长。本文详细解读了各大品牌的营收、利润表现，分析了价格战对行业盈利能力的影响，以及海外市场扩张带来的增长机遇。同时探讨了固态电池技术进展对行业格局的潜在影响。'
             },
             {
-                'title': '跨境电商新趋势：2025年出海品牌营销策略',
+                'title': '跨境电商2025新趋势：从价格战到品牌升级',
                 'author': '跨境商学院',
                 'likes': 6721,
+                'comments': 189,
+                'collects': 423,
                 'url': 'https://www.xiaohongshu.com/explore/sample3',
-                'desc': '中国品牌出海的成功案例分析，东南亚、欧美市场差异化策略...'
+                'desc': '中国品牌出海正在经历从低价竞争向品牌化运营的转变。本文通过分析成功案例，总结了东南亚、欧美市场的差异化营销策略。重点讨论了本土化营销的重要性、社交媒体运营技巧，以及如何通过KOL合作快速建立品牌认知。同时分析了TikTok、Temu等新兴平台对传统跨境电商格局的冲击。'
             }
         ]
 
